@@ -13,6 +13,8 @@ logger.setLevel(logging.INFO)
 
 DEF_DISCOVERY_INTERVAL = 60.0
 MIN_DISCOVERY_INTERVAL = 10.0
+# seconds between websocket pings; a connection that misses its pong is closed and reopened
+DEF_WEBSOCKET_HEARTBEAT = 30.0
 
 # dobiss icon_id mapping
 DOBISS_LIGHT = 0
@@ -486,6 +488,7 @@ class DobissAPI:
         self._session = None
         self._temp_calendars = []
         self._websocket_timeout = None
+        self._websocket_heartbeat = DEF_WEBSOCKET_HEARTBEAT
 
     @property
     def websocket_timeout(self):
@@ -495,6 +498,17 @@ class DobissAPI:
     @websocket_timeout.setter
     def websocket_timeout(self, value):
         self._websocket_timeout = value
+
+    @property
+    def websocket_heartbeat(self):
+        """Seconds between websocket pings (None disables them).
+        Without pings a connection that died silently (network outage, router
+        dropping the connection) is never noticed and no status updates arrive."""
+        return self._websocket_heartbeat
+
+    @websocket_heartbeat.setter
+    def websocket_heartbeat(self, value):
+        self._websocket_heartbeat = value
 
     @property
     def session(self):
@@ -872,8 +886,13 @@ class DobissAPI:
             self.start_session()
             try:
                 ws = await self._session.ws_connect(
-                    self._ws_url, protocols=["wamp"], headers=headers
+                    self._ws_url,
+                    protocols=["wamp"],
+                    headers=headers,
+                    heartbeat=self._websocket_heartbeat,
                 )
+                # on connect the server sends the full status, so states that changed
+                # while we were disconnected are corrected by the first message
                 while not self._stop_monitoring:
                     try:
                         import json
